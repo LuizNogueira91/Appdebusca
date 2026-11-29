@@ -41,5 +41,8 @@ Para produção, troque por uma API/banco próprio (ex.: Supabase/Firebase/Postg
 | Nominatim | endereço → coordenadas | máx. 1 req/s; em produção use servidor próprio ou provedor pago |
 | ViaCEP | CEP → endereço | gratuito |
 
+## Versão de demonstração (arquivo único, offline)
+`node tools/build-demo.js node_modules/leaflet/dist/leaflet.css saida.html` gera uma página única que não depende de serviços externos: mapa esquemático dos bairros e CEP apenas dos bairros de exemplo. Serve para publicar em ambientes que bloqueiam APIs externas.
+
 ## Monetização
 Veja [MONETIZACAO.md](MONETIZACAO.md).

@@ -53,15 +53,62 @@
   }
 
   // ---------- Serviços externos ----------
+  const OFFLINE = !!window.MODO_OFFLINE;
+
+  // Modo demonstração offline: CEP pelos prefixos dos bairros de exemplo
+  function cepLocal(c) {
+    const i = state.imoveis.find((x) => digitos(x.cep).slice(0, 5) === c.slice(0, 5));
+    if (!i) throw new Error('Na versão de demonstração, só os CEPs dos bairros de exemplo são reconhecidos (ex.: 80420-090).');
+    return { cep: c.slice(0, 5) + '-' + c.slice(5), logradouro: '', bairro: i.bairro, localidade: i.cidade, uf: i.uf };
+  }
+
+  // Modo demonstração offline: contornos esquemáticos (Voronoi) a partir do centro de cada bairro
+  function bairrosEsquematicos() {
+    const centros = new Map();
+    for (const i of state.imoveis) {
+      if (norm(i.cidade) !== norm(state.cidade.nome)) continue;
+      const c = centros.get(i.bairro) || { lat: 0, lng: 0, n: 0 };
+      c.lat += i.lat; c.lng += i.lng; c.n++; centros.set(i.bairro, c);
+    }
+    const sitios = [...centros].map(([nome, c]) => ({ nome, y: c.lat / c.n, x: c.lng / c.n }));
+    const k = Math.cos((state.cidade.lat * Math.PI) / 180);
+    const R = 0.028;
+    const clip = (poly, a, b, c) => { // mantém pontos com a*x + b*y <= c
+      const out = [];
+      for (let j = 0; j < poly.length; j++) {
+        const p = poly[j], q = poly[(j + 1) % poly.length];
+        const fp = a * p[0] + b * p[1] - c, fq = a * q[0] + b * q[1] - c;
+        if (fp <= 0) out.push(p);
+        if ((fp < 0) !== (fq < 0) && fp !== 0 && fq !== 0) { const t = fp / (fp - fq); out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]); }
+      }
+      return out;
+    };
+    const poligonos = sitios.map((s) => {
+      let poly = [];
+      for (let a = 0; a < 16; a++) poly.push([s.x * k + R * Math.cos((a * Math.PI) / 8), s.y + R * Math.sin((a * Math.PI) / 8)]);
+      for (const o of sitios) {
+        if (o === s) continue;
+        const ax = o.x * k - s.x * k, ay = o.y - s.y;
+        const mx = (o.x * k + s.x * k) / 2, my = (o.y + s.y) / 2;
+        poly = clip(poly, ax, ay, ax * mx + ay * my);
+        if (poly.length < 3) break;
+      }
+      return { nome: s.nome, aneis: [poly.map(([x, y]) => [y, x / k])] };
+    });
+    return { poligonos, pontos: [] };
+  }
+
   async function buscarCEP(cep) {
     const c = digitos(cep);
     if (c.length !== 8) throw new Error('CEP inválido');
+    if (OFFLINE) return cepLocal(c);
     const d = await getJSON(API.viacep(c));
     if (d.erro) throw new Error('CEP não encontrado');
     return d; // { logradouro, bairro, localidade, uf, ... }
   }
 
   async function geocodificar(q, limitarCidade = false) {
+    if (OFFLINE) return null;
     const p = new URLSearchParams({ q, format: 'json', limit: '1', countrycodes: 'br', 'accept-language': 'pt-BR' });
     if (limitarCidade && mapa) {
       const b = mapa.getBounds().pad(1);
@@ -130,9 +177,10 @@
 
   function iniciarMapa() {
     mapa = L.map('mapa', { zoomControl: true }).setView([state.cidade.lat, state.cidade.lng], 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    if (!OFFLINE) L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(mapa);
+    else mapa.attributionControl.addAttribution('Mapa esquemático de demonstração');
     camadaBairros = L.featureGroup().addTo(mapa);
     camadaImoveis = L.featureGroup().addTo(mapa);
     camadaImob = L.featureGroup().addTo(mapa);
@@ -153,7 +201,7 @@
     const chave = LS.bairros + norm(nome) + '-' + uf;
     $('#status-mapa').textContent = 'Carregando bairros do OpenStreetMap…';
 
-    let dados = lsGet(chave, null);
+    let dados = OFFLINE ? bairrosEsquematicos() : lsGet(chave, null);
     if (!dados) {
       const estado = window.UFS[uf] || uf;
       const q = `[out:json][timeout:60];
@@ -186,7 +234,8 @@
     if (dados && dados.poligonos.length) {
       for (const p of dados.poligonos) {
         const layer = L.polygon(p.aneis, estiloBairro(false));
-        layer.bindTooltip(p.nome, { sticky: true });
+        if (OFFLINE) layer.bindTooltip(p.nome, { permanent: true, direction: 'center', className: 'rotulo-bairro' });
+        else layer.bindTooltip(p.nome, { sticky: true });
         layer.on('click', () => selecionarBairro(p.nome));
         camadaBairros.addLayer(layer);
         state.bairros.set(norm(p.nome), { nome: p.nome, layer, aneis: p.aneis, bounds: layer.getBounds() });
@@ -553,7 +602,7 @@
         if (bairro) selecionarBairro(bairro, { zoom: !pos });
         toast(`CEP ${d.cep}: ${d.logradouro || 'logradouro geral'}, ${d.bairro || '—'} — ${d.localidade}/${d.uf}`);
       } catch (e) {
-        toast(e.message === 'CEP não encontrado' ? 'CEP não encontrado.' : 'Não foi possível consultar o CEP agora.');
+        toast(/HTTP|fetch|network/i.test(e.message) ? 'Não foi possível consultar o CEP agora.' : e.message, 5000);
       }
       return;
     }
@@ -693,7 +742,12 @@
     $('#sel-bairro').addEventListener('change', (e) => selecionarBairro(e.target.value || null));
     $('#btn-imobiliarias').addEventListener('click', buscarImobiliarias);
 
-    $('#cidade-uf').innerHTML = Object.keys(window.UFS).map((u) => `<option>${u}</option>`).join('');
+    if (OFFLINE) {
+      $('.cidade').hidden = true;
+      $('#btn-imobiliarias').hidden = true;
+      $('.dica-mapa').textContent = 'Demonstração: mapa esquemático dos bairros. Clique em um bairro para filtrar.';
+    }
+    $('#cidade-uf').innerHTML =Object.keys(window.UFS).map((u) => `<option>${u}</option>`).join('');
     $('#cidade-uf').value = state.cidade.uf;
     $('#btn-cidade').addEventListener('click', () => trocarCidade($('#cidade-nome').value, $('#cidade-uf').value));
     $('#cidade-nome').addEventListener('keydown', (e) => { if (e.key === 'Enter') trocarCidade($('#cidade-nome').value, $('#cidade-uf').value); });
@@ -744,7 +798,7 @@
     if (soSeMobile && window.innerWidth > 900) return;
     $('.conteudo').dataset.vista = v;
     $$('.alternar button').forEach((b) => b.classList.toggle('ativo', b.dataset.vista === v));
-    if (v === 'mapa') setTimeout(() => mapa.invalidateSize(), 50);
+    if (v === 'mapa') setTimeout(() => { mapa.invalidateSize(); if (window.innerWidth <= 900) $('.barra-status').scrollIntoView({ block: 'start' }); }, 50);
   }
 
   function alternarFavorito(id) {
