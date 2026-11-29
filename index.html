@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Busca Lar — Imóveis para alugar</title>
+  <meta name="description" content="Busque casas, apartamentos, kitnets e casas em condomínio para alugar por bairro no mapa, por rua ou CEP.">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="marca">
+      <span class="logo" aria-hidden="true">⌂</span>
+      <span>Busca Lar</span>
+    </div>
+
+    <form id="form-busca" class="busca" autocomplete="off">
+      <input id="q" type="search" placeholder="Bairro, rua ou CEP (ex.: Batel ou 80420-090)" aria-label="Buscar por bairro, rua ou CEP">
+      <button type="submit" class="btn btn-primario">Buscar</button>
+    </form>
+
+    <div class="cidade" title="Cidade da busca">
+      <input id="cidade-nome" type="text" aria-label="Cidade" value="Curitiba">
+      <select id="cidade-uf" aria-label="Estado"></select>
+      <button id="btn-cidade" class="btn" type="button">Trocar</button>
+    </div>
+
+    <div class="acoes">
+      <button id="btn-favoritos" class="btn" type="button" aria-pressed="false">♡ Favoritos <span id="qtd-fav" class="pill">0</span></button>
+      <button id="btn-anunciar" class="btn btn-primario" type="button">+ Anunciar imóvel</button>
+    </div>
+  </header>
+
+  <section class="filtros" aria-label="Filtros">
+    <div class="tipos" id="filtro-tipos" role="group" aria-label="Tipo de residência"></div>
+    <div class="linha-filtros">
+      <label>Mobília
+        <select id="f-mobiliado">
+          <option value="">Qualquer</option>
+          <option value="Mobiliado">Mobiliado</option>
+          <option value="Semimobiliado">Semimobiliado</option>
+          <option value="Sem mobília">Sem mobília</option>
+        </select>
+      </label>
+      <label>Total mensal até
+        <input id="f-max" type="number" min="0" step="100" placeholder="R$">
+      </label>
+      <label>Quartos
+        <select id="f-quartos">
+          <option value="0">Qualquer</option><option value="1">1+</option><option value="2">2+</option><option value="3">3+</option><option value="4">4+</option>
+        </select>
+      </label>
+      <label>Vagas
+        <select id="f-vagas">
+          <option value="0">Qualquer</option><option value="1">1+</option><option value="2">2+</option>
+        </select>
+      </label>
+      <label class="check"><input id="f-pets" type="checkbox"> Aceita pets</label>
+      <label class="check"><input id="f-acessivel" type="checkbox"> Acessível (mobilidade reduzida)</label>
+      <label class="check"><input id="f-venda" type="checkbox"> Também à venda</label>
+      <label>Ordenar
+        <select id="f-ordem">
+          <option value="recentes">Mais recentes</option>
+          <option value="menor">Menor preço</option>
+          <option value="maior">Maior preço</option>
+          <option value="m2">Menor R$/m²</option>
+          <option value="area">Maior área</option>
+        </select>
+      </label>
+      <button id="btn-limpar" class="btn btn-link" type="button">Limpar filtros</button>
+    </div>
+  </section>
+
+  <div class="barra-status">
+    <span id="status-resultados">Carregando…</span>
+    <span id="chip-bairro" class="chip-bairro" hidden>
+      Bairro: <strong id="chip-bairro-nome"></strong>
+      <button id="btn-limpar-bairro" type="button" aria-label="Remover filtro de bairro">×</button>
+    </span>
+    <span id="status-mapa" class="status-mapa"></span>
+    <div class="alternar" role="tablist" aria-label="Visualização">
+      <button type="button" class="ativo" data-vista="lista">Lista</button>
+      <button type="button" data-vista="mapa">Mapa</button>
+    </div>
+  </div>
+
+  <main class="conteudo" data-vista="lista">
+    <section id="lista" class="lista" aria-live="polite"></section>
+    <section class="mapa-wrap">
+      <div id="mapa" aria-label="Mapa de imóveis e bairros"></div>
+      <div class="mapa-acoes">
+        <select id="sel-bairro" aria-label="Selecionar bairro"><option value="">Selecione um bairro…</option></select>
+        <button id="btn-imobiliarias" class="btn" type="button" title="Busca no OpenStreetMap imobiliárias e corretores na área visível">Imobiliárias nesta área</button>
+        <a id="link-gmaps" class="btn" target="_blank" rel="noopener">Abrir no Google Maps ↗</a>
+      </div>
+      <p class="dica-mapa">Clique em um bairro no mapa para filtrar.</p>
+    </section>
+  </main>
+
+  <!-- Detalhes do imóvel -->
+  <dialog id="dlg-detalhe" class="dlg">
+    <div id="detalhe-conteudo"></div>
+  </dialog>
+
+  <!-- Anunciar imóvel -->
+  <dialog id="dlg-anunciar" class="dlg">
+    <form id="form-anunciar" method="dialog" class="form-anuncio">
+      <header class="dlg-topo">
+        <h2>Anunciar imóvel para locação</h2>
+        <button type="button" class="fechar" data-fechar aria-label="Fechar">×</button>
+      </header>
+      <fieldset>
+        <legend>Endereço</legend>
+        <div class="grade">
+          <label>CEP <input name="cep" required inputmode="numeric" placeholder="00000-000" maxlength="9"></label>
+          <label class="span2">Rua <input name="rua" required></label>
+          <label>Número <input name="numero"></label>
+          <label>Bairro <input name="bairro" required></label>
+          <label>Cidade <input name="cidade" required></label>
+          <label>UF <input name="uf" required maxlength="2"></label>
+        </div>
+        <p class="ajuda" id="cep-status">Digite o CEP para preencher o endereço automaticamente.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Imóvel</legend>
+        <div class="grade">
+          <label>Tipo <select name="tipo" required id="anuncio-tipo"></select></label>
+          <label>Mobília
+            <select name="mobiliado"><option>Sem mobília</option><option>Semimobiliado</option><option>Mobiliado</option></select>
+          </label>
+          <label>Área (m²) <input name="area" type="number" min="1" required></label>
+          <label>Quartos <input name="quartos" type="number" min="0" value="1"></label>
+          <label>Suítes <input name="suites" type="number" min="0" value="0"></label>
+          <label>Banheiros <input name="banheiros" type="number" min="1" value="1"></label>
+          <label>Vagas <input name="vagas" type="number" min="0" value="0"></label>
+          <label>Ano de construção <input name="anoConstrucao" type="number" min="1800" max="2030"></label>
+          <label class="check"><input name="pets" type="checkbox"> Aceita pets</label>
+          <label class="check"><input name="acessivel" type="checkbox"> Acessível</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Valores</legend>
+        <div class="grade">
+          <label>Aluguel (R$) <input name="aluguel" type="number" min="0" required></label>
+          <label>Condomínio (R$/mês) <input name="condominio" type="number" min="0" value="0"></label>
+          <label>IPTU (R$/mês) <input name="iptu" type="number" min="0" value="0"></label>
+          <label class="check"><input name="aceitaVenda" type="checkbox"> Também está à venda</label>
+          <label>Valor de venda (R$) <input name="venda" type="number" min="0"></label>
+          <label class="check"><input name="aceitaFinanciamento" type="checkbox" checked> Aceita financiamento</label>
+          <label class="span2">Documentação
+            <select name="documentacao">
+              <option>Regular — matrícula atualizada, sem ônus</option>
+              <option>Em regularização</option>
+              <option>Imóvel com ônus/alienação fiduciária</option>
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Contato do proprietário</legend>
+        <div class="grade">
+          <label class="span2">Nome <input name="nome" required></label>
+          <label>Telefone/WhatsApp <input name="telefone" required inputmode="tel" placeholder="(41) 90000-0000"></label>
+          <label class="span2">E-mail <input name="email" type="email"></label>
+        </div>
+      </fieldset>
+      <label class="bloco">Descrição <textarea name="descricao" rows="3"></textarea></label>
+      <footer class="dlg-rodape">
+        <span class="ajuda">Seu anúncio fica salvo neste navegador (versão demonstração).</span>
+        <button type="button" class="btn" data-fechar>Cancelar</button>
+        <button type="submit" class="btn btn-primario" id="btn-publicar">Publicar anúncio</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
