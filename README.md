@@ -46,3 +46,6 @@ Para produção, troque por uma API/banco próprio (ex.: Supabase/Firebase/Postg
 
 ## Monetização
 Veja [MONETIZACAO.md](MONETIZACAO.md).
+
+## Outro projeto neste repositório
+[`scmt/`](scmt/README.md) — SCMT, Sistema de Controle de Materiais de Terceiros da ABF Engenharia (almoxarifado virtual de materiais de clientes).
